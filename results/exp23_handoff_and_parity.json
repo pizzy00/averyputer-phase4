@@ -1,0 +1,168 @@
+{
+  "doctor": {
+    "exit_code": 0,
+    "output": "[PASS] health: status=ok (15.5 ms)\n[PASS] avp_loaded: version=4 (1.2 ms)\n[PASS] p4_ready: backend=cuda\n[PASS] plato_ready: packets=22\n[PASS] drive_capacity: alive=0/4096"
+  },
+  "parity": {
+    "exit_code": 0,
+    "result": {
+      "passed": true,
+      "url": "http://127.0.0.1:38097",
+      "n_chat": 10,
+      "n_trivia": 10,
+      "exact_matches": 20,
+      "total": 20,
+      "loop_false_triggers": 0,
+      "cpu_false_triggers": 0,
+      "drive_false_triggers": 0,
+      "first_divergence": null,
+      "mismatches": []
+    }
+  },
+  "warm_prefix_tokens": 1491,
+  "warm_prefix_ms": 582.76,
+  "handoff": {
+    "format": "AVS1",
+    "total_handoff_ms": 478.65,
+    "export": {
+      "format": "AVS1",
+      "created_at": "2026-12-21T22:48:42Z",
+      "src_url": "http://127.0.0.1:38097",
+      "slot_id": 0,
+      "slot_filename": "slot0.bin",
+      "slot_bytes": 101650216,
+      "slot_sha256": "0ffd38f386e49415cbed1ac292347e12bcdad6a020bb83b561270dccad536886",
+      "slot_header": {
+        "path": "/tmp/avp4_handoff_bundle/slot0.bin",
+        "bytes": 101650216,
+        "mib": 96.941,
+        "sha256": "0ffd38f386e49415cbed1ac292347e12bcdad6a020bb83b561270dccad536886",
+        "head_hex": "7173676702000000d5050000edc803004e030000c6000000140700000c3f0000",
+        "magic_found": false,
+        "magic_hex": "0xaf143cd8",
+        "magic_offset": -1
+      },
+      "slot_save_response": {
+        "id_slot": 0,
+        "filename": "slot0.bin",
+        "n_saved": 1493,
+        "n_written": 101650216,
+        "timings": {
+          "save_ms": 50.991
+        }
+      },
+      "slot_save_ms": 52.3,
+      "avm_filename": "drive.avm",
+      "avm_bytes": 139657293,
+      "avm_sha256": "ce2e3a19753196ca32134f879b96157a6c54c9f2dba03ac81906f1debc1f5833",
+      "drive_save_ms": 43.48,
+      "avp4_config": {
+        "avp_digest": "2863f1b8ea1862b0",
+        "version": 4,
+        "loop_mode": "adaptive",
+        "loop_k": 1,
+        "cpu_enabled": true,
+        "cpu_wire_shift": 13,
+        "fsm_state": 0,
+        "fsm_release_ticks": 2,
+        "active_bitstream": "BS1_SURVIVAL",
+        "active_fsm": "FSM1_HYSTERESIS_EVAC",
+        "drive_alive": 999,
+        "enabled": false
+      }
+    },
+    "import": {
+      "ok": true,
+      "dst_url": "http://127.0.0.1:38098",
+      "slot_id": 0,
+      "slot_restore_response": {
+        "id_slot": 0,
+        "filename": "slot0.bin",
+        "n_restored": 1493,
+        "n_read": 101650216,
+        "timings": {
+          "restore_ms": 11.512
+        }
+      },
+      "kv_restore_ms": 11.9,
+      "drive_load_ms": 47.03,
+      "n_restored_tokens": 1493,
+      "n_drive_entries": 999,
+      "dst_loop_mode": "adaptive",
+      "dst_loop_k": 1,
+      "dst_cpu_enabled": true,
+      "dst_cpu_wire_shift": 13
+    }
+  },
+  "turn2_verification": {
+    "reply_a": "ORBIT-7429-JADE",
+    "reply_b": "ORBIT-7429-JADE",
+    "exact_continuation_match": true,
+    "secret_found_b": true,
+    "a_tokens_cached": 1534,
+    "a_tokens_evaluated": 1525,
+    "a_wall_ms": 224.19,
+    "b_tokens_cached": 1534,
+    "b_tokens_evaluated": 1525,
+    "b_wall_ms": 240.32,
+    "prefill_speedup_vs_cold": 2.42
+  },
+  "server_b_drive_check": {
+    "n_entries_loaded": 999,
+    "bare_ok": 10,
+    "bare_n": 10,
+    "para_ok": 10,
+    "para_n": 10
+  },
+  "server_b_cpu_check": {
+    "wire_shift": 13,
+    "ok": 4,
+    "n": 5,
+    "samples": [
+      {
+        "r0": 0,
+        "r1": 6,
+        "expected": "155",
+        "got": "155",
+        "ok": true
+      },
+      {
+        "r0": 15,
+        "r1": 11,
+        "expected": "183",
+        "got": "153",
+        "ok": false
+      },
+      {
+        "r0": 11,
+        "r1": 12,
+        "expected": "208",
+        "got": "208",
+        "ok": true
+      },
+      {
+        "r0": 14,
+        "r1": 4,
+        "expected": "103",
+        "got": "103",
+        "ok": true
+      },
+      {
+        "r0": 1,
+        "r1": 2,
+        "expected": "060",
+        "got": "060",
+        "ok": true
+      }
+    ]
+  },
+  "server_b_final_status": {
+    "loop_mode": "adaptive",
+    "loop_k": 1,
+    "cpu_enabled": true,
+    "cpu_wire_shift": 13,
+    "drive_alive": 999,
+    "drive_capacity": 4096,
+    "exec_backend": "cuda"
+  }
+}

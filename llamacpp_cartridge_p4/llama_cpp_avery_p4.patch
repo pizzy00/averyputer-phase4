@@ -1,0 +1,561 @@
+diff --git a/common/arg.cpp b/common/arg.cpp
+index cb314ee..b9cac70 100644
+--- a/common/arg.cpp
++++ b/common/arg.cpp
+@@ -2848,6 +2848,13 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
+             params.no_op_offload = !value;
+         }
+     ));
++    add_opt(common_arg(
++        {"--avery-cartridge"}, "FNAME",
++        "path to AVP1 neural cartridge file for Layer-15/19 hot-swappable policy & FlashAlign hooks",
++        [](common_params & params, const std::string & value) {
++            params.avery_cartridge_path = value;
++        }
++    ).set_examples({LLAMA_EXAMPLE_SERVER}));
+     add_opt(common_arg(
+         {"--lora"}, "FNAME",
+         "path to LoRA adapter (use comma-separated values to load multiple adapters)",
+diff --git a/common/common.h b/common/common.h
+index d485d4f..01b0bde 100644
+--- a/common/common.h
++++ b/common/common.h
+@@ -520,6 +520,7 @@ struct common_params {
+     std::vector<common_adapter_lora_info> lora_adapters; // lora adapter path with user defined scale
+ 
+     std::vector<common_control_vector_load_info> control_vectors; // control vector with user defined scale
++    std::string avery_cartridge_path; // optional AVP1 neural cartridge path
+ 
+     int32_t verbosity                  = 3;  // LOG_LEVEL_INFO
+     int32_t control_vector_layer_start = -1; // layer range for control vector
+diff --git a/src/models/qwen35.cpp b/src/models/qwen35.cpp
+index 309dd43..ce82506 100644
+--- a/src/models/qwen35.cpp
++++ b/src/models/qwen35.cpp
+@@ -202,6 +202,19 @@ llama_model_qwen35::graph::graph(const llama_model & model, const llm_graph_para
+         cur = build_cvec(cur, il);
+         cb(cur, "l_out", il);
+ 
++        if (il == 23) {
++            // Averyputer AVP4: frozen L16..L23 FFN refinement loop (1 extra pass; bypassed bit-exact when inactive)
++            cur = ggml_scale(ctx0, cur, 1.0f);
++            cb(cur, "loop_pre", 0);
++            for (int jl = 16; jl <= 23; ++jl) {
++                ggml_tensor * l_res = cur;
++                ggml_tensor * l_norm = build_norm(cur, model.layers[jl].attn_post_norm, nullptr, LLM_NORM_RMS, jl);
++                cur = build_layer_ffn(l_norm, jl);
++                cur = ggml_add(ctx0, cur, l_res);
++            }
++            cb(cur, "loop_post", 0);
++        }
++
+         // Input for next layer
+         inpL = cur;
+     }
+diff --git a/tools/server/CMakeLists.txt b/tools/server/CMakeLists.txt
+index 280bd9e..32a5b3a 100644
+--- a/tools/server/CMakeLists.txt
++++ b/tools/server/CMakeLists.txt
+@@ -23,6 +23,13 @@ add_library(${TARGET} STATIC
+     server-mcp.h
+     server-schema.cpp
+     server-schema.h
++    avery_cartridge.cpp
++    avery_cartridge.h
++    avery_cartridge_cuda.cu
++    avery_cartridge_cuda.h
++    avery_p4_ext.cpp
++    avery_p4_ext.h
++    avery_p4_cuda.cu
+ )
+ 
+ if (BUILD_SHARED_LIBS)
+@@ -31,7 +38,10 @@ endif()
+ 
+ target_include_directories(${TARGET} PRIVATE ../mtmd)
+ target_include_directories(${TARGET} PRIVATE ${CMAKE_SOURCE_DIR})
+-target_link_libraries(${TARGET} PUBLIC llama-common mtmd ${CMAKE_THREAD_LIBS_INIT})
++enable_language(CUDA)
++find_package(CUDAToolkit REQUIRED)
++target_compile_definitions(${TARGET} PRIVATE AVERY_WITH_GGML AVERY_WITH_CUDA)
++target_link_libraries(${TARGET} PUBLIC llama-common mtmd CUDA::cudart CUDA::cublas ${CMAKE_THREAD_LIBS_INIT})
+ 
+ # llama-server-impl: server logic, reusable by app
+ 
+diff --git a/tools/server/server-context.cpp b/tools/server/server-context.cpp
+index d75c685..9a20a6c 100644
+--- a/tools/server/server-context.cpp
++++ b/tools/server/server-context.cpp
+@@ -1,4 +1,5 @@
+ #include "server-context.h"
++#include "avery_cartridge.h"
+ #include "server-chat.h"
+ #include "server-common.h"
+ #include "server-http.h"
+@@ -900,6 +901,7 @@ struct server_metrics {
+ 
+ struct server_context_impl {
+     friend struct server_context;
++    friend struct server_routes;
+ 
+ public:
+     // only use these pointers outside of this class:
+@@ -938,6 +940,7 @@ private:
+ 
+     // note: keep these alive - they determine the lifetime of the model, context, etc.
+     common_init_result_ptr llama_init;
++    std::unique_ptr<avery::AveryCartridgeEngine> avery_engine;
+ 
+     llama_context * ctx_tgt = nullptr;
+ 
+@@ -1196,6 +1199,21 @@ private:
+             params_base.load_progress_callback_user_data = &load_progress_text;
+         }
+ 
++        if (!params_base.avery_cartridge_path.empty()) {
++            avery_engine = std::make_unique<avery::AveryCartridgeEngine>();
++            std::string avery_err;
++            if (!avery_engine->load_avp(params_base.avery_cartridge_path, &avery_err)) {
++                SRV_ERR("failed to load AVP1 cartridge '%s': %s\n",
++                        params_base.avery_cartridge_path.c_str(), avery_err.c_str());
++                return false;
++            }
++            params_base.cb_eval = avery::AveryCartridgeEngine::cb_eval;
++            params_base.cb_eval_user_data = avery_engine.get();
++            SRV_INF("loaded AVP1 neural cartridge '%s' (digest=%s)\n",
++                    params_base.avery_cartridge_path.c_str(),
++                    avery_engine->avp_sha256_short().c_str());
++        }
++
+         llama_init = common_init_from_params(params_base);
+ 
+         model_tgt = llama_init->model();
+@@ -2724,6 +2742,19 @@ private:
+                     res->id = task.id;
+                     queue_results.send(std::move(res));
+                 } break;
++            case SERVER_TASK_TYPE_AVERY_CLEAR:
++                {
++                    if (ctx_tgt && llama_get_memory(ctx_tgt)) {
++                        llama_memory_clear(llama_get_memory(ctx_tgt), true);
++                    }
++                    for (auto & slot : slots) {
++                        slot.prompt.tokens.clear();
++                        slot.prompt.checkpoints.clear();
++                    }
++                    auto res = std::make_unique<server_task_result_apply_lora>();
++                    res->id = task.id;
++                    queue_results.send(std::move(res));
++                } break;
+         }
+     }
+ 
+@@ -5152,6 +5183,353 @@ void server_routes::init_routes() {
+         res->ok(result->to_json());
+         return res;
+     };
++
++    auto avery_clear_mem = [this](const server_http_req & req, std::unique_ptr<server_res_generator> & res) {
++        auto & rd = res->rd;
++        {
++            server_task task(SERVER_TASK_TYPE_AVERY_CLEAR);
++            task.id = rd.get_new_id();
++            rd.post_task(std::move(task));
++        }
++        auto result = rd.next(req.should_stop);
++        (void) result;
++    };
++
++    this->get_avery_status = [this](const server_http_req &) {
++        auto res = create_response();
++        if (!ctx_server.avery_engine) {
++            res->ok(json{{"loaded", false}});
++            return res;
++        }
++        res->ok(json::parse(ctx_server.avery_engine->status_json()));
++        return res;
++    };
++
++    this->post_avery_bitstream = [this, avery_clear_mem](const server_http_req & req) {
++        auto res = create_response();
++        if (!ctx_server.avery_engine) {
++            res->error(format_error_response("No AVP1 cartridge loaded", ERROR_TYPE_INVALID_REQUEST));
++            return res;
++        }
++        const json body = json::parse(req.body);
++        bool ok = false;
++        if (body.contains("hex")) {
++            std::string label = body.value("label", std::string("CUSTOM_HEX"));
++            ok = ctx_server.avery_engine->swap_bitstream_hex(body.at("hex").get<std::string>(), label);
++        } else if (body.contains("name")) {
++            ok = ctx_server.avery_engine->swap_bitstream_by_name(body.at("name").get<std::string>());
++        }
++        if (!ok) {
++            res->error(format_error_response("Invalid bitstream name or hex", ERROR_TYPE_INVALID_REQUEST));
++            return res;
++        }
++        avery_clear_mem(req, res);
++        res->ok(json::parse(ctx_server.avery_engine->status_json()));
++        return res;
++    };
++
++    this->post_avery_flashalign = [this, avery_clear_mem](const server_http_req & req) {
++        auto res = create_response();
++        if (!ctx_server.avery_engine) {
++            res->error(format_error_response("No AVP1 cartridge loaded", ERROR_TYPE_INVALID_REQUEST));
++            return res;
++        }
++        const json body = json::parse(req.body);
++        bool armed = body.value("armed", false);
++        float alpha = body.value("alpha", -1.0f);
++        int latch_step = body.value("latch_step", -1);
++        ctx_server.avery_engine->set_flashalign(armed, alpha, latch_step);
++        avery_clear_mem(req, res);
++        res->ok(json::parse(ctx_server.avery_engine->status_json()));
++        return res;
++    };
++
++    this->post_avery_config = [this, avery_clear_mem](const server_http_req & req) {
++        auto res = create_response();
++        if (!ctx_server.avery_engine) {
++            res->error(format_error_response("No AVP1 cartridge loaded", ERROR_TYPE_INVALID_REQUEST));
++            return res;
++        }
++        const json body = json::parse(req.body);
++        bool enabled = body.value("enabled", true);
++        bool use_router = body.value("use_router", true);
++        bool use_abstain = body.value("use_abstain", true);
++        ctx_server.avery_engine->set_config(enabled, use_router, use_abstain);
++        avery_clear_mem(req, res);
++        res->ok(json::parse(ctx_server.avery_engine->status_json()));
++        return res;
++    };
++
++    this->post_avery_fsm = [this, avery_clear_mem](const server_http_req & req) {
++        auto res = create_response();
++        if (!ctx_server.avery_engine) {
++            res->error(format_error_response("No AVP cartridge loaded", ERROR_TYPE_INVALID_REQUEST));
++            return res;
++        }
++        const json body = json::parse(req.body);
++        bool ok = true;
++        if (body.contains("mode")) {
++            ok = ctx_server.avery_engine->set_chip_mode(body.at("mode").get<std::string>());
++        }
++        if (ok && body.contains("hex")) {
++            std::string label = body.value("label", std::string("CUSTOM_FSM_HEX"));
++            ok = ctx_server.avery_engine->swap_fsm_hex(body.at("hex").get<std::string>(), label);
++        } else if (ok && body.contains("name")) {
++            ok = ctx_server.avery_engine->swap_fsm_by_name(body.at("name").get<std::string>());
++        }
++        if (ok && body.contains("reset") && body.at("reset").get<bool>()) {
++            ctx_server.avery_engine->reset_fsm_state();
++        }
++        if (ok && body.contains("state")) {
++            ctx_server.avery_engine->set_fsm_state(body.at("state").get<uint32_t>());
++        }
++        if (ok && body.contains("release_ticks")) {
++            ctx_server.avery_engine->set_fsm_release_ticks(body.at("release_ticks").get<uint32_t>());
++        }
++        if (!ok) {
++            res->error(format_error_response("Invalid FSM name, mode, or hex (need 160 hex chars)", ERROR_TYPE_INVALID_REQUEST));
++            return res;
++        }
++        avery_clear_mem(req, res);
++        res->ok(json::parse(ctx_server.avery_engine->status_json()));
++        return res;
++    };
++
++    this->post_avery_plato = [this, avery_clear_mem](const server_http_req & req) {
++        auto res = create_response();
++        if (!ctx_server.avery_engine) {
++            res->error(format_error_response("No AVP3 cartridge loaded", ERROR_TYPE_INVALID_REQUEST));
++            return res;
++        }
++        const json body = json::parse(req.body);
++        const std::string op = body.value("op", std::string(""));
++        bool ok = false;
++        if (op == "capture_reset") {
++            ctx_server.avery_engine->capture_reset(body.value("layer", 31U));
++            ok = true;
++        } else if (op == "arm_capture") {
++            std::string role = body.at("role").get<std::string>();
++            uint32_t layer = body.value("layer", 31U);
++            uint32_t n_steps = body.value("n_steps", 1U);
++            std::string label = body.value("label", std::string("edit"));
++            float lam = body.value("lam_keep", -1.0f);
++            float gam = body.value("gamma_gram", -1.0f);
++            ok = ctx_server.avery_engine->arm_capture(role, layer, n_steps, label, lam, gam);
++        } else if (op == "flush_capture") {
++            ok = ctx_server.avery_engine->flush_capture();
++        } else if (op == "commit_capture") {
++            uint32_t layer = body.value("layer", 31U);
++            std::string label = body.value("label", std::string("edit"));
++            float lam = body.value("lam_keep", -1.0f);
++            float gam = body.value("gamma_gram", -1.0f);
++            (void) ctx_server.avery_engine->commit_capture(layer, label, lam, gam);
++            // Always return HTTP 200 with status_json so clients inspect blocked_by_fsm / rejected_norm_cap directly
++            ok = true;
++        } else if (op == "steer_packet") {
++            float alpha = body.value("alpha", -1.0f);
++            int tok_off = body.value("tok_offset", -1);
++            if (body.contains("z512")) {
++                uint32_t layer = body.value("layer", 20U);
++                uint32_t mode = body.value("mode", 1U);
++                std::string label = body.value("label", std::string("RAW_Z512"));
++                std::vector<float> z = body.at("z512").get<std::vector<float>>();
++                ok = ctx_server.avery_engine->steer_plato_raw(layer, mode, z, alpha >= 0.0f ? alpha : 1.0f, label, tok_off);
++            } else {
++                ok = ctx_server.avery_engine->steer_plato_by_name(body.at("name").get<std::string>(), alpha, tok_off);
++            }
++        } else if (op == "disarm_steer") {
++            ctx_server.avery_engine->disarm_plato_steer();
++            ok = true;
++        } else if (op == "compile_plato_to_weight") {
++            float alpha = body.value("alpha", -1.0f);
++            uint32_t layer = body.value("layer", 0U);
++            if (body.contains("z512")) {
++                std::string label = body.value("label", std::string("RAW_PLATO_WT"));
++                std::vector<float> z = body.at("z512").get<std::vector<float>>();
++                ok = ctx_server.avery_engine->compile_plato_to_weight_raw(layer ? layer : 20U, z, alpha >= 0.0f ? alpha : 1.0f, label);
++            } else {
++                ok = ctx_server.avery_engine->compile_plato_to_weight_by_name(body.at("name").get<std::string>(), alpha, layer);
++            }
++        }
++        if (!ok) {
++            res->error(format_error_response("Invalid /averyputer/plato request or blocked by guard", ERROR_TYPE_INVALID_REQUEST));
++            return res;
++        }
++        avery_clear_mem(req, res);
++        res->ok(json::parse(ctx_server.avery_engine->status_json()));
++        return res;
++    };
++
++    this->post_avery_weight_patch = [this, avery_clear_mem](const server_http_req & req) {
++        auto res = create_response();
++        if (!ctx_server.avery_engine) {
++            res->error(format_error_response("No AVP3 cartridge loaded", ERROR_TYPE_INVALID_REQUEST));
++            return res;
++        }
++        const json body = json::parse(req.body);
++        const std::string action = body.value("action", std::string(""));
++        bool ok = false;
++        if (action == "rollback") {
++            ok = ctx_server.avery_engine->rollback_weight_patch(body.value("layer", 31U));
++        } else if (action == "clear") {
++            ok = ctx_server.avery_engine->clear_weight_patch(body.value("layer", 0U));
++        } else if (action == "set_guard") {
++            bool g = body.value("fsm_guard", true);
++            float mf = body.value("max_frob_norm", -1.0f);
++            ctx_server.avery_engine->set_patch_guard(g, mf);
++            ok = true;
++        } else if (action == "set_scale") {
++            ctx_server.avery_engine->set_patch_scale(body.value("layer", 31U), body.value("scale", 1.0f));
++            ok = true;
++        }
++        if (!ok) {
++            res->error(format_error_response("Invalid /averyputer/weight_patch action", ERROR_TYPE_INVALID_REQUEST));
++            return res;
++        }
++        avery_clear_mem(req, res);
++        res->ok(json::parse(ctx_server.avery_engine->status_json()));
++        return res;
++    };
++
++    this->post_avery_loop = [this, avery_clear_mem](const server_http_req & req) {
++        auto res = create_response();
++        if (!ctx_server.avery_engine || !ctx_server.avery_engine->has_p4()) {
++            res->error(format_error_response("No AVP4 cartridge loaded", ERROR_TYPE_INVALID_REQUEST));
++            return res;
++        }
++        const json body = json::parse(req.body);
++        std::string mode = body.value("mode", std::string("adaptive"));
++        int k = body.contains("n_extra_loops") ? body.value("n_extra_loops", 1) : body.value("k", 1);
++        float thresh = body.value("thresh", -1.0f);
++        ctx_server.avery_engine->p4()->set_loop_config(mode, k, thresh);
++        if (body.value("clear_mem", true)) {
++            avery_clear_mem(req, res);
++        }
++        res->ok(json::parse(ctx_server.avery_engine->status_json()));
++        return res;
++    };
++
++    this->post_avery_cpu = [this, avery_clear_mem](const server_http_req & req) {
++        auto res = create_response();
++        if (!ctx_server.avery_engine || !ctx_server.avery_engine->has_p4()) {
++            res->error(format_error_response("No AVP4 cartridge loaded", ERROR_TYPE_INVALID_REQUEST));
++            return res;
++        }
++        const json body = json::parse(req.body);
++        bool enabled = body.value("enabled", true);
++        int wire_shift = body.value("wire_shift", 0);
++        float thresh = body.value("thresh", -1.0f);
++        ctx_server.avery_engine->p4()->set_cpu_config(enabled, wire_shift, thresh);
++        if (body.value("clear_mem", false)) {
++            avery_clear_mem(req, res);
++        }
++        res->ok(json::parse(ctx_server.avery_engine->status_json()));
++        return res;
++    };
++
++    this->post_avery_drive = [this, avery_clear_mem](const server_http_req & req) {
++        auto res = create_response();
++        if (!ctx_server.avery_engine || !ctx_server.avery_engine->has_p4()) {
++            res->error(format_error_response("No AVP4 cartridge loaded", ERROR_TYPE_INVALID_REQUEST));
++            return res;
++        }
++        auto * p4 = ctx_server.avery_engine->p4();
++        const json body = json::parse(req.body);
++        const std::string action = body.value("action", std::string("stats"));
++        json out = json::object();
++        if (action == "stats") {
++            out = json::parse(p4->drive_stats_json());
++            out["ok"] = true;
++            res->ok(out);
++            return res;
++        } else if (action == "write_begin") {
++            p4->drive_write_begin(body.value("label", std::string("")));
++            out = json::parse(p4->drive_stats_json());
++            out["ok"] = true;
++            res->ok(out);
++            return res;
++        } else if (action == "arm_capture") {
++            bool ok = p4->drive_arm_capture(body.value("role", std::string("")));
++            if (!ok) {
++                res->error(format_error_response("Invalid arm_capture role", ERROR_TYPE_INVALID_REQUEST));
++                return res;
++            }
++            out = json::parse(p4->drive_stats_json());
++            out["ok"] = true;
++            res->ok(out);
++            return res;
++        } else if (action == "flush_capture") {
++            bool ok = p4->drive_flush_capture();
++            out = json::parse(p4->drive_stats_json());
++            out["ok"] = ok;
++            res->ok(out);
++            return res;
++        } else if (action == "write_commit") {
++            uint32_t id = 0;
++            std::string st;
++            bool ok = p4->drive_write_commit(ctx_server.avery_engine->is_fsm_locked_public(), &id, &st);
++            if (body.value("clear_mem", false)) {
++                avery_clear_mem(req, res);
++            }
++            out = json::parse(p4->drive_stats_json());
++            out["ok"] = ok;
++            out["committed"] = ok;
++            out["id"] = id;
++            out["status"] = st;
++            res->ok(out);
++            return res;
++        } else if (action == "delete") {
++            bool ok = false;
++            if (body.contains("id")) {
++                ok = p4->drive_delete_by_id(body.at("id").get<uint32_t>());
++            } else if (body.contains("label")) {
++                ok = p4->drive_delete_by_label(body.at("label").get<std::string>());
++            }
++            out = json::parse(p4->drive_stats_json());
++            out["ok"] = ok;
++            res->ok(out);
++            return res;
++        } else if (action == "clear") {
++            p4->drive_clear();
++            out = json::parse(p4->drive_stats_json());
++            out["ok"] = true;
++            res->ok(out);
++            return res;
++        } else if (action == "save") {
++            std::string err;
++            bool ok = p4->drive_save_avm(body.value("path", std::string("")), &err);
++            out = json::parse(p4->drive_stats_json());
++            out["ok"] = ok;
++            if (!ok) out["error"] = err;
++            res->ok(out);
++            return res;
++        } else if (action == "load") {
++            std::string err;
++            bool ok = p4->drive_load_avm(body.value("path", std::string("")), &err);
++            out = json::parse(p4->drive_stats_json());
++            out["ok"] = ok;
++            if (!ok) out["error"] = err;
++            res->ok(out);
++            return res;
++        } else if (action == "set_thresholds") {
++            float te = body.value("tau_ent", p4->header().drive_tau_ent);
++            float ti = body.value("tau_int", p4->header().drive_tau_int);
++            float pp = body.value("p_pow", -1.0f);
++            p4->set_drive_thresholds(te, ti, pp);
++            out = json::parse(p4->drive_stats_json());
++            out["ok"] = true;
++            res->ok(out);
++            return res;
++        } else if (action == "set_guard") {
++            p4->set_drive_fsm_guard(body.value("fsm_guard", true));
++            out = json::parse(p4->drive_stats_json());
++            out["ok"] = true;
++            res->ok(out);
++            return res;
++        }
++        res->error(format_error_response("Unknown /averyputer/drive action", ERROR_TYPE_INVALID_REQUEST));
++        return res;
++    };
+ }
+ 
+ json server_routes::get_model_info() const {
+diff --git a/tools/server/server-context.h b/tools/server/server-context.h
+index f9ab113..b74ac1a 100644
+--- a/tools/server/server-context.h
++++ b/tools/server/server-context.h
+@@ -153,6 +153,16 @@ struct server_routes {
+     server_http_context::handler_t post_rerank;
+     server_http_context::handler_t get_lora_adapters;
+     server_http_context::handler_t post_lora_adapters;
++    server_http_context::handler_t get_avery_status;
++    server_http_context::handler_t post_avery_bitstream;
++    server_http_context::handler_t post_avery_flashalign;
++    server_http_context::handler_t post_avery_config;
++    server_http_context::handler_t post_avery_fsm;
++    server_http_context::handler_t post_avery_plato;
++    server_http_context::handler_t post_avery_weight_patch;
++    server_http_context::handler_t post_avery_loop;
++    server_http_context::handler_t post_avery_cpu;
++    server_http_context::handler_t post_avery_drive;
+ 
+     // to be used in router mode
+     json get_model_info() const;
+diff --git a/tools/server/server-task.h b/tools/server/server-task.h
+index 6275ec7..18cfc39 100644
+--- a/tools/server/server-task.h
++++ b/tools/server/server-task.h
+@@ -27,6 +27,7 @@ enum server_task_type {
+     SERVER_TASK_TYPE_SLOT_ERASE,
+     SERVER_TASK_TYPE_GET_LORA,
+     SERVER_TASK_TYPE_SET_LORA,
++    SERVER_TASK_TYPE_AVERY_CLEAR,
+ };
+ 
+ // TODO: change this to more generic "response_format" to replace the "format_response_*" in server-common
+diff --git a/tools/server/server.cpp b/tools/server/server.cpp
+index 6d1aa43..d855f0e 100644
+--- a/tools/server/server.cpp
++++ b/tools/server/server.cpp
+@@ -268,6 +268,17 @@ int llama_server(common_params & params, int argc, char ** argv) {
+     // LoRA adapters hotswap
+     ctx_http.get ("/lora-adapters",            ex_wrapper(routes.get_lora_adapters));
+     ctx_http.post("/lora-adapters",            ex_wrapper(routes.post_lora_adapters));
++    // Averyputer AVP1 neural cartridge hot-swap routes
++    ctx_http.get ("/averyputer/status",        ex_wrapper(routes.get_avery_status));
++    ctx_http.post("/averyputer/bitstream",     ex_wrapper(routes.post_avery_bitstream));
++    ctx_http.post("/averyputer/flashalign",    ex_wrapper(routes.post_avery_flashalign));
++    ctx_http.post("/averyputer/config",        ex_wrapper(routes.post_avery_config));
++    ctx_http.post("/averyputer/fsm",           ex_wrapper(routes.post_avery_fsm));
++    ctx_http.post("/averyputer/plato",         ex_wrapper(routes.post_avery_plato));
++    ctx_http.post("/averyputer/weight_patch",  ex_wrapper(routes.post_avery_weight_patch));
++    ctx_http.post("/averyputer/loop",          ex_wrapper(routes.post_avery_loop));
++    ctx_http.post("/averyputer/cpu",           ex_wrapper(routes.post_avery_cpu));
++    ctx_http.post("/averyputer/drive",         ex_wrapper(routes.post_avery_drive));
+     // Save & load slots
+     ctx_http.get ("/slots",                    ex_wrapper(routes.get_slots));
+     ctx_http.post("/slots/:id_slot",           ex_wrapper(routes.post_slots));

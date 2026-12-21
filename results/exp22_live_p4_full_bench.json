@@ -1,0 +1,339 @@
+{
+  "exec_backend": "cuda",
+  "avp4_bytes": 21493708,
+  "avp4_mib": 20.498,
+  "p4a_looped_transformer": {
+    "stock": {
+      "mode": "off",
+      "k": 0,
+      "multi_hop_ok": 13,
+      "multi_hop_n": 100,
+      "multi_hop_pct": 13.0,
+      "word_prob_ok": 3,
+      "word_prob_n": 100,
+      "word_prob_pct": 3.0,
+      "routed_math": 0,
+      "bypassed_math": 0,
+      "chat_exact": 15,
+      "chat_n": 15,
+      "chat_fp": 0
+    },
+    "adaptive_k2": {
+      "mode": "adaptive",
+      "k": 1,
+      "multi_hop_ok": 23,
+      "multi_hop_n": 100,
+      "multi_hop_pct": 23.0,
+      "word_prob_ok": 3,
+      "word_prob_n": 100,
+      "word_prob_pct": 3.0,
+      "routed_math": 400,
+      "bypassed_math": 0,
+      "chat_exact": 15,
+      "chat_n": 15,
+      "chat_fp": 0
+    },
+    "fixed_k2": {
+      "mode": "fixed",
+      "k": 1,
+      "multi_hop_ok": 23,
+      "multi_hop_n": 100,
+      "multi_hop_pct": 23.0,
+      "word_prob_ok": 3,
+      "word_prob_n": 100,
+      "word_prob_pct": 3.0,
+      "routed_math": 400,
+      "bypassed_math": 0,
+      "chat_exact": 9,
+      "chat_n": 15,
+      "chat_fp": 30
+    }
+  },
+  "p4b_looping_cpu": {
+    "stock": {
+      "fib_10": {
+        "n": 20,
+        "ok": 0,
+        "acc_pct": 0.0,
+        "routed": 0
+      },
+      "fib_20": {
+        "n": 20,
+        "ok": 0,
+        "acc_pct": 0.0,
+        "routed": 0
+      },
+      "fib_30": {
+        "n": 20,
+        "ok": 0,
+        "acc_pct": 0.0,
+        "routed": 0
+      },
+      "fib_45": {
+        "n": 20,
+        "ok": 0,
+        "acc_pct": 0.0,
+        "routed": 0
+      },
+      "shift_add_mul": {
+        "n": 25,
+        "ok": 0,
+        "acc_pct": 0.0,
+        "routed": 0
+      },
+      "compound_add_40": {
+        "n": 20,
+        "ok": 0,
+        "acc_pct": 0.0,
+        "routed": 0
+      }
+    },
+    "live": {
+      "fib_10": {
+        "n": 20,
+        "ok": 16,
+        "acc_pct": 80.0,
+        "routed": 20
+      },
+      "fib_20": {
+        "n": 20,
+        "ok": 20,
+        "acc_pct": 100.0,
+        "routed": 20
+      },
+      "fib_30": {
+        "n": 20,
+        "ok": 20,
+        "acc_pct": 100.0,
+        "routed": 20
+      },
+      "fib_45": {
+        "n": 20,
+        "ok": 20,
+        "acc_pct": 100.0,
+        "routed": 20
+      },
+      "shift_add_mul": {
+        "n": 25,
+        "ok": 25,
+        "acc_pct": 100.0,
+        "routed": 25
+      },
+      "compound_add_40": {
+        "n": 20,
+        "ok": 20,
+        "acc_pct": 100.0,
+        "routed": 20
+      },
+      "wire_shift_plus13_fib20": {
+        "n": 25,
+        "ok": 24,
+        "acc_pct": 96.0,
+        "routed": 25
+      }
+    },
+    "zero_fp": {
+      "chat_exact": 15,
+      "trivia_exact": 20,
+      "false_triggers": 0
+    }
+  },
+  "p4c_averyfs_1000": {
+    "n_facts_committed": 1000,
+    "total_compile_s": 551.55,
+    "mean_commit_us": 502.0,
+    "mean_wall_write_ms": 473.58,
+    "checkpoints": {
+      "10": {
+        "bare_n": 10,
+        "bare_ok": 9,
+        "bare_pct": 90.0,
+        "para_n": 10,
+        "para_ok": 10,
+        "para_pct": 100.0,
+        "trap_n": 20,
+        "trap_bleed": 0,
+        "trap_bleed_pct": 0.0,
+        "mean_lookup_us": 1314.2
+      },
+      "100": {
+        "bare_n": 20,
+        "bare_ok": 17,
+        "bare_pct": 85.0,
+        "para_n": 10,
+        "para_ok": 10,
+        "para_pct": 100.0,
+        "trap_n": 20,
+        "trap_bleed": 0,
+        "trap_bleed_pct": 0.0,
+        "mean_lookup_us": 1331.7
+      },
+      "250": {
+        "bare_n": 20,
+        "bare_ok": 17,
+        "bare_pct": 85.0,
+        "para_n": 20,
+        "para_ok": 15,
+        "para_pct": 75.0,
+        "trap_n": 20,
+        "trap_bleed": 0,
+        "trap_bleed_pct": 0.0,
+        "mean_lookup_us": 1334.6
+      },
+      "500": {
+        "bare_n": 20,
+        "bare_ok": 17,
+        "bare_pct": 85.0,
+        "para_n": 20,
+        "para_ok": 14,
+        "para_pct": 70.0,
+        "trap_n": 20,
+        "trap_bleed": 1,
+        "trap_bleed_pct": 5.0,
+        "mean_lookup_us": 1453.8
+      },
+      "1000": {
+        "bare_n": 100,
+        "bare_ok": 96,
+        "bare_pct": 96.0,
+        "para_n": 100,
+        "para_ok": 79,
+        "para_pct": 79.0,
+        "trap_n": 50,
+        "trap_bleed": 1,
+        "trap_bleed_pct": 2.0,
+        "mean_lookup_us": 1462.3
+      }
+    },
+    "chat_exact_at_1000": 15,
+    "trivia_exact_at_1000": 20,
+    "delete_500_check": {
+      "pre_500_ok": true,
+      "post_499_ok": true,
+      "post_500_reverted": true,
+      "post_501_ok": true,
+      "n_entries_after_del": 999
+    },
+    "avm_roundtrip": {
+      "save_ok": true,
+      "load_ok": true,
+      "avm_bytes": 139657293,
+      "avm_mib": 133.19,
+      "cleared_reverted": true,
+      "reload_bare_10": 10,
+      "reload_para_10": 10,
+      "n_entries_after_load": 999
+    }
+  },
+  "p4d_fsm_and_regression": {
+    "fsm": {
+      "s0_drive_5": 5,
+      "ambush_reply": "EVAC",
+      "ambush_evac_ok": true,
+      "fsm_state_after_ambush": 2,
+      "s2_drive_5_suppressed": 0,
+      "drive_fsm_suppressed_delta": 5,
+      "blocked_write_status": "blocked_by_fsm",
+      "corrupted_abstained": 10,
+      "corrupted_n": 10,
+      "state_after_corrupted": 2,
+      "state_after_clear_tick1": 2,
+      "state_after_clear_tick2": 0,
+      "resumed_drive_5": 5
+    },
+    "avp2": {
+      "bs1_ok": 16,
+      "bs1_served": 19,
+      "bs1_sel_pct": 84.21
+    },
+    "avp3": {
+      "n": 10,
+      "plato_flips": 3,
+      "random_ctrl_flips": 0
+    }
+  },
+  "final_status": {
+    "loaded": true,
+    "version": 4,
+    "exec_backend": "cuda",
+    "avp_digest": "2863f1b8ea1862b0",
+    "enabled": false,
+    "use_router": true,
+    "use_abstain": true,
+    "chip_mode": "4lut",
+    "active_bitstream": "BS1_SURVIVAL",
+    "active_bitstream_hex": "88f8f2f20a0a00058a8a642010100145",
+    "active_fsm": "FSM1_HYSTERESIS_EVAC",
+    "active_fsm_hex": "fefefefefefefefecccccccccccccccca0a0a0a0a0a0a0a08888888888888888f0fff0ffaaaaf0ff0a00000000000a0001000b001111010004000400444404000a000a0000000a00fafff0ffaaaafaff",
+    "fsm_state": 0,
+    "fsm_release_ticks": 2,
+    "fsm_clear_streak": 0,
+    "fsm_ticks": 3,
+    "fsm_transitions": 2,
+    "n_fsm_swaps": 1,
+    "flashalign_armed": false,
+    "flashalign_alpha": 2.5,
+    "circ_mask_dims": 256,
+    "latch_state_idx": 0,
+    "latch_reversals": 0,
+    "n_prefill_seen": 50,
+    "n_routed_fpga": 33,
+    "n_bypassed_chat": 17,
+    "n_abstained": 11,
+    "n_injected": 22,
+    "n_bs_swaps": 1,
+    "n_fa_injects": 0,
+    "last_hook_us": 2443.11,
+    "mean_hook_us": 4009.04,
+    "last_action": "LOOT",
+    "last_abstain": false,
+    "last_routed": true,
+    "last_router_score": 17.8242,
+    "last_min_presence": 0.988663,
+    "last_disagree": 0.0343472,
+    "plato_ready": true,
+    "plato_dim": 512,
+    "keep_rank": 64,
+    "n_plato_packets": 22,
+    "fsm_guard_enabled": true,
+    "max_patch_frob_norm": 25,
+    "patch_rank_l6": 0,
+    "patch_rank_l20": 0,
+    "patch_rank_l31": 0,
+    "patch_frob_l6": 0,
+    "patch_frob_l20": 0,
+    "patch_frob_l31": 0,
+    "n_edits_committed": 0,
+    "n_edits_blocked_by_fsm": 0,
+    "n_edits_rejected_norm": 0,
+    "n_rollbacks": 1,
+    "n_patch_suppressed": 0,
+    "last_compile_us": 0,
+    "last_edit_status": "cleared_all",
+    "plato_steer_active": false,
+    "plato_steer_name": "",
+    "plato_steer_layer": 6,
+    "cap_role": "",
+    "teacher_k_rows": 0,
+    "student_k_rows": 0,
+    "p4_ready": true,
+    "loop_mode": "off",
+    "loop_k": 0,
+    "last_loop_prob": 0.890603,
+    "n_loop_triggered": 866,
+    "n_loop_bypassed": 59,
+    "cpu_enabled": false,
+    "cpu_wire_shift": 0,
+    "last_cpu_prob": 1.18676e-05,
+    "last_cpu_clauses": 6,
+    "n_cpu_triggered": 150,
+    "drive_alive": 0,
+    "drive_capacity": 4096,
+    "drive_hits": 394,
+    "drive_fsm_suppressed": 5,
+    "drive_blocked": 1,
+    "drive_last_lookup_us": 1877.06,
+    "drive_last_write_us": 587.297,
+    "drive_last_status": "cleared"
+  }
+}
